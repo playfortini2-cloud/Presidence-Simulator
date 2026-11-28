@@ -1,0 +1,27 @@
+{
+  "name": "simulador-presidente-2p",
+  "version": "1.0.0",
+  "description": "Simulador de Presidente online para 2 jogadores",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samuel45117/Pa-ses.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Samuel45117/Pa-ses/issues"
+  },
+  "homepage": "https://github.com/Samuel45117/Pa-ses#readme",
+  "engines": {
+    "node": ">=18"
+  }
+}

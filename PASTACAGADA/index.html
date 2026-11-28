@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador de Presidente — 2 Jogadores</title>
+<style>
+:root{--bg:#f4f6f1;--card:#fff;--tx:#1a2a1a;--mut:#5d6b5d;--g:#009c3b;--y:#e8b800;--b:#002776;--bt:#fff;--bd:#d8ddd2;--land:#cfe8c9;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#101a12;--card:#18241b;--tx:#e8efe6;--mut:#9fb09f;--bd:#2c3d2f;--b:#7aa2ff;--bt:#0b1220;--land:#2b4a30}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.4}
+.w{max-width:960px;margin:0 auto;padding:12px}
+header{background:var(--g);color:#fff;border-bottom:4px solid var(--y);padding:12px;border-radius:10px;margin-bottom:12px}
+header h1{margin:0;font-size:1.1rem}header small{opacity:.9}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:12px}
+h2{margin:0 0 8px;font-size:1rem}.st{font-size:.82rem;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.bar{height:9px;background:var(--bd);border-radius:5px;overflow:hidden;margin:4px 0}.bar i{display:block;height:100%;background:var(--g)}
+button{font:inherit;background:var(--b);color:var(--bt);border:0;border-radius:8px;padding:8px 11px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}button.on{background:var(--g);color:#fff}button.red{background:#c0392b;color:#fff}
+input{font:inherit;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);min-width:0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.map{display:grid;grid-template-columns:repeat(14,1fr);gap:2px;max-width:480px;margin:auto}
+.map div,.map button{aspect-ratio:1;padding:0;font-size:clamp(.7rem,3vw,1.1rem)}
+.map button{background:var(--land);color:var(--tx);border:1px solid var(--bd)}.map button.sel{outline:3px solid var(--y)}
+.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal .card{max-width:440px;width:100%;margin:0}
+.log{max-height:130px;overflow:auto;font-size:.82rem;color:var(--mut)}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;color:#fff;font-weight:600}
+.srow{display:flex;gap:6px;align-items:center;margin:4px 0}.srow button.on{outline:2px solid var(--y)}
+</style></head><body><div class="w" id="app"><div class="card">Conectando…</div></div>
+<script>
+const $=id=>document.getElementById(id),cl=(v,a=0,b=100)=>Math.max(a,Math.min(b,v)),f1=v=>(+v).toFixed(1).replace('.',',');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const AREAS=[['saude','🏥 Saúde'],['edu','📚 Educação'],['seg','🛡️ Segurança']];
+const IMPN={baixo:'Baixo',medio:'Médio',alto:'Alto'},IMPV={baixo:[3,5],medio:[5,1],alto:[10,-2]};
+const COL=['#2a6df4','#e0472f'],HUE=[215,5];
+const cellColor=(p,i)=>`hsl(${HUE[p]} 65% ${28+i*9}%)`;
+let warPct=50,S=null,ws,conn=false,draft={name:null,st:''},selSt=null,selCell=null,seenRep=0;
+let tok;try{tok=sessionStorage.getItem('tok');if(!tok){tok=Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem('tok',tok)}}catch{tok=Math.random().toString(36).slice(2)}
+const send=m=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(m))};
+const A=(type,stateId,x)=>send({type,stateId,...x});
+function connect(){
+  ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{conn=true;send({type:'join',token:tok})};
+  ws.onmessage=e=>{const d=JSON.parse(e.data);if(d.full){$('app').innerHTML='<div class="card"><h2>Sala cheia</h2>Já existem dois jogadores nesta partida.</div>';return}S=d;render()};
+  ws.onclose=()=>{conn=false;if(S)render();setTimeout(connect,1500)};
+}
+const bar=v=>`<div class="bar"><i style="width:${cl(v)}%"></i></div>`;
+const pname=i=>esc(S.P[i].name||('Jogador '+(i+1)));
+const tag=i=>`<span class="pill" style="background:${COL[i]}">${pname(i)}</span>`;
+
+function mapHtml(fn){
+  const own={};S.P.forEach((p,pi)=>p&&p.states.forEach((s,si)=>s.cells.forEach(c=>own[c]={p:pi,s,si})));
+  return `<div class="map">${S.map.join('').split('').map((c,i)=>{
+    if(c!='#')return '<div></div>';const o=own[i];
+    const sym=o?(o.s.builds[i]=='mina'?'⛏️':o.s.builds[i]=='fazenda'?'🌾':o.si+1):'';
+    return `<button style="${o?`background:${cellColor(o.p,o.si)};color:#fff`:''}" class="${selCell==i?'sel':''}" onclick="${fn}(${i})">${sym}</button>`}).join('')}</div>`;
+}
+function paint(i){if(selSt!=null)send({type:'paint',cell:i,stateId:selSt})}
+function pick(i){const me=S.P[S.me],owned=S.P.some(q=>q.states.some(s=>s.cells.includes(i)));if(!owned||me.states.some(s=>s.cells.includes(i)&&!s.builds[i])){selCell=i;render()}}
+const adj=(s,i)=>s.cells.some(c=>Math.abs(Math.floor(c/14)-Math.floor(i/14))<=1&&Math.abs(c%14-i%14)<=1);
+function mapPanel(bs){
+  const me=S.P[S.me];
+  if(bs)return `<div class="row"><button ${me.caixa<24?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'mina'});selCell=null">⛏️ Mina — R$ 24 mi (+3 mi/min)</button><button ${me.caixa<12?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'fazenda'});selCell=null">🌾 Fazenda — R$ 12 mi (+1,5 mi/min, sobe com a economia do estado)</button></div>`;
+  if(selCell!=null){const req=me.colReq,opts=me.states.filter(s=>adj(s,selCell));
+    return `<div class="st">Território livre. Para ocupar, seu poder em casa precisa ser ≥ ${req.toFixed(0)} (você tem ${me.power.toFixed(0)}); a ocupação causa algumas baixas${me.colCd>0?` · espere ${me.colCd}s`:''}. O quadrado precisa encostar em um estado seu. Países maiores ficam com custos maiores.</div><div class="row" style="margin-top:6px">${opts.map(s=>`<button class="on" ${me.colCd>0||me.power<req?'disabled':''} onclick="A('colonize',${s.id},{cell:${selCell}});selCell=null">Ocupar para ${esc(s.name)}</button>`).join('')||'<span class="st">Nenhum estado seu encosta neste quadrado.</span>'}</div>`}
+  return '<div class="st">Toque num quadrado seu para construir ou num quadrado livre (verde-claro, sem dono) para ocupá-lo com o exército. Azul = jogador 1, vermelho = jogador 2.</div>';
+}
+function addSt(){send({type:'addState',name:draft.st});draft.st=''}
+function ready(){send({type:'ready',name:draft.name})}
+
+function setupHtml(){
+  const me=S.P[S.me],op=S.P[1-S.me];
+  if(draft.name===null)draft.name=me.name||'';
+  if(!me.states.some(s=>s.id==selSt))selSt=me.states.length?me.states[0].id:null;
+  const total=me.states.reduce((a,s)=>a+s.cells.length,0),ok=draft.name.trim()&&me.states.length&&me.states.every(s=>s.cells.length);
+  const dis=me.ready?'disabled':'';
+  return `<div class="card"><h2>1. Nome do seu país</h2><input id="nm" maxlength="20" placeholder="Ex.: República Verde" value="${esc(draft.name)}" oninput="draft.name=this.value;send({type:'name',name:this.value})" ${dis}></div>
+<div class="card"><h2>2. Seus estados e quadrados</h2>
+${me.states.map((s,i)=>`<div class="srow"><button class="${selSt==s.id?'on':''}" style="background:${cellColor(S.me,i)};color:#fff" onclick="selSt=${s.id};render()" ${dis}>${i+1}. ${esc(s.name)}</button><span class="st">${s.cells.length} quadrados</span><button class="red" onclick="A('delState',${s.id})" ${dis}>✕</button></div>`).join('')||'<div class="st">Crie o primeiro estado abaixo.</div>'}
+<div class="row" style="margin:8px 0"><input id="sn" maxlength="20" placeholder="Nome do estado" value="${esc(draft.st)}" oninput="draft.st=this.value" onkeydown="if(event.key=='Enter')addSt()" ${dis}><button onclick="addSt()" ${me.states.length>=S.max.states||me.ready?'disabled':''}>+ Adicionar estado (${me.states.length}/${S.max.states})</button></div>
+<div class="st">Quadrados usados: ${total}/${S.max.cells}. Escolha um estado e toque nos quadrados do mapa para incluí-lo; toque de novo para remover. Quadrados do adversário ficam bloqueados.</div><br>
+${mapHtml('paint')}<br>
+<div class="row">${me.ready?`<button onclick="send({type:'unready'})">Cancelar pronto</button><span class="st">Aguardando o adversário…</span>`:`<button class="on" onclick="ready()" ${ok?'':'disabled'}>Estou pronto</button>${ok?'':'<span class="st">Informe o nome do país e coloque ao menos 1 quadrado em cada estado.</span>'}`}</div></div>
+<div class="card"><b>Adversário:</b> ${tag(1-S.me)} ${op.ready?'✅ pronto':'⏳ montando o país'} ${op.online?'':'· 🔌 desconectado'}</div>`;
+}
+
+function bars(title,key,fmt){
+  const v=S.P.map(p=>p[key]),mx=Math.max(1,...v),lead=v[0]==v[1]?'empate':pname(v[0]>v[1]?0:1);
+  return `<div><b>${title}</b> <span class="st">líder: ${lead}</span>${S.P.map((p,i)=>`<div class="st">${pname(i)}: <b>${fmt(v[i])}</b></div><div class="bar"><i style="width:${v[i]/mx*100}%;background:${COL[i]}"></i></div>`).join('')}</div>`;
+}
+function line(key){
+  const h=S.hist;if(h.length<2)return '<div class="st">Coletando histórico…</div>';
+  const mx=Math.max(1,...h.flatMap(x=>x[key])),W=300,H=90,n=h.length-1;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:90px;background:var(--bg);border-radius:6px">${[0,1].map(i=>`<polyline fill="none" stroke="${COL[i]}" stroke-width="2" points="${h.map((x,j)=>`${(j/n*W).toFixed(1)},${(H-4-x[key][i]/mx*(H-8)).toFixed(1)}`).join(' ')}"/>`).join('')}</svg>`;
+}
+function stateCard(s,si){
+  const me=S.P[S.me],R=me.rules,c=Math.round((5+s.ecoN)*R.cm),f2=v=>v.toFixed(2).replace('.',','),hf=0.75+0.5*s.st.saude/100,
+  tx=IMPV[me.imp][0]*s.eco/100*(1+0.15*Math.max(0,s.cells.length-1))*hf,gain=0.04*(0.5+s.st.edu/100),ret=tx*gain,eb=(s.st.edu-50)/25,
+  fx={saude:`Efeito: imposto ×${f2(hf)}`,edu:`Efeito: crescimento ${eb>0?'+':''}${f1(eb)}%/5min · economia rende ×${f2(0.5+s.st.edu/100)}`,seg:`Efeito: defesa ×${f2((1+s.st.seg/100)*1.25)}`};
+  return `<div class="card" style="border-left:6px solid ${cellColor(S.me,si)}"><h2>${si+1}. ${esc(s.name)} <span class="st">PIB ${f1(s.eco)} · ${s.cells.length} quadrados · imposto ≈ R$ ${f1(tx)} mi/min</span></h2><div class="grid">${AREAS.map(([k,n])=>`<div><b>${n}</b> — ${s.st[k]}/100${bar(s.st[k])}<div class="st">${fx[k]}</div><div class="st">Investido: <b>R$ ${s.inv[k]} mi</b>/${R.cap} · Demanda: <b>${s.dem[k]} mi</b></div><button ${me.caixa<1||s.inv[k]>=R.cap?'disabled':''} onclick="A('inv',${s.id},{area:'${k}'})">Investir R$ 1 mi</button></div>`).join('')}</div><br>
+<button ${s.cd>0||me.caixa<c?'disabled':''} onclick="A('eco',${s.id})">💰 Investir na economia: R$ ${c} mi → +${f1(gain*100)}% PIB, retorno ≈ +R$ ${f2(ret)} mi/min${s.cd>0?' · espere '+s.cd+'s':''}</button></div>`;
+}
+function warHtml(){
+  const me=S.P[S.me],oi=1-S.me,op=S.P[oi];let h='';
+  if(op.war){const w=op.war,m=me.states.find(x=>x.id==w.sid);
+    h+=`<div class="card" style="border:2px solid #c0392b"><h2>🚨 ${pname(oi)} está invadindo ${m?esc(m.name):'um estado seu'}!</h2>Conquista inimiga:${bar(w.prog/w.res*100)}<div class="st">Invasores: ${Math.floor(w.sol)} soldados, ${Math.floor(w.arm)} armas · poder ${w.A.toFixed(0)} contra sua defesa ${w.D.toFixed(0)}. Compre soldados e armas agora!</div></div>`}
+  if(me.war){const w=me.war;
+    h+=`<div class="card" style="border:2px solid ${COL[S.me]}"><h2>⚔️ Sua invasão a ${esc(w.name)}</h2>Conquista:${bar(w.prog/w.res*100)}<div class="st">Suas tropas em campo: ${Math.floor(w.sol)} soldados, ${Math.floor(w.arm)} armas · poder ${w.A.toFixed(0)} x defesa ${w.D.toFixed(0)} · ${w.t}s</div><br><button class="red" onclick="send({type:'retreat'})">Recuar tropas</button></div>`}
+  else{
+    const sol=Math.floor(me.soldados*warPct/100),arm=Math.floor(me.armas*warPct/100),pw=sol+Math.min(arm,sol)*4;
+    h+=`<div class="card"><h2>⚔️ Invadir ${pname(oi)}</h2><div class="st">As tropas enviadas saem de casa e a batalha dura vários segundos: os dois lados perdem tropas a cada segundo e o estado só cai quando a barra de conquista chega ao fim. Defesa = poder em casa × (1 + segurança/100) × 1,25 + milícia. Se seu poder não for bem maior, a invasão trava ou fracassa. Mínimo de 5 soldados. Espera de 30s após cada batalha${me.atkCd>0?` (faltam ${me.atkCd}s)`:''}.</div>
+<div class="row" style="margin:8px 0">Enviar: ${[25,50,100].map(x=>`<button class="${warPct==x?'on':''}" onclick="warPct=${x};render()">${x}%</button>`).join('')} <span class="st">= ${sol} soldados, ${arm} armas, poder ${pw}</span></div>
+${op.states.map(s=>{const D=op.power*(1+s.st.seg/100)*1.25+5+s.cells.length*3;return `<div class="srow"><span style="flex:1"><b>${esc(s.name)}</b> <span class="st">segurança ${s.st.seg} · ${s.cells.length} quadrados · defesa ${D.toFixed(0)}</span></span><button class="red" ${me.atkCd>0||sol<5?'disabled':''} onclick="A('attack',${s.id},{pct:warPct})">Invadir</button></div>`}).join('')}</div>`}
+  return h;
+}
+function playHtml(){
+  const me=S.P[S.me],op=S.P[1-S.me],oi=1-S.me;
+  if(selCell!=null&&S.P.some(q=>q.states.some(s=>s.cells.includes(selCell)))&&!me.states.some(s=>s.cells.includes(selCell)&&!s.builds[selCell]))selCell=null;
+  const bs=selCell!=null&&me.states.find(s=>s.cells.includes(selCell));
+  const myPow=me.power;
+  let h='';
+  if(!op.online)h+='<div class="card">⏸️ Jogo pausado: o adversário está desconectado.</div>';
+  h+=`<div class="card"><div class="row"><b>${tag(S.me)}</b><b>💰 Caixa: R$ ${f1(me.caixa)} mi</b><span class="st">Tempo: ${Math.floor(S.t/60)}min ${S.t%60}s · Estados: ${me.states.length} · vs ${tag(oi)} (${op.states.length})</span></div>
+<div class="st">🌎 Tamanho: ${me.size} quadrados · custos ×${f1(me.rules.cm)} · receita estimada R$ ${f1(me.inc)} mi/min · ciclo: menos de ${f1(me.rules.t1)} mi = −1, até ${f1(me.rules.t2)} = +1, acima = +2</div><div class="st">Próxima demanda: ${40-S.t%40}s · Próxima arrecadação: ${60-S.t%60}s · Próximo relatório: ${300-S.t%300}s</div></div>
+<div class="card"><h2>📊 Economia e exército</h2><div class="grid"><div>${bars('🏦 Economia (PIB)','pib',f1)}${line('eco')}</div><div>${bars('🪖 Exército (poder)','power',v=>v.toFixed(0))}${line('pow')}</div></div></div>`;
+  h+=me.states.map(stateCard).join('');
+  h+=`<div class="card"><h2>🏛️ Imposto do país</h2><div class="row">${Object.keys(IMPV).map(i=>`<button class="${me.imp==i?'on':''}" onclick="send({type:'imp',imp:'${i}'})">${IMPN[i]} (+${IMPV[i][0]} mi/estado, ${IMPV[i][1]>0?'+':''}${IMPV[i][1]}%/5min)</button>`).join('')}</div></div>
+<div class="card"><h2>🪖 Exército</h2><div>Soldados: <b>${Math.floor(me.soldados)}</b> · Armas: <b>${Math.floor(me.armas)}</b>${me.war?` · em campanha: ${Math.floor(me.war.sol)} + ${Math.floor(me.war.arm)}`:''} · Poder: <b>${myPow.toFixed(0)}</b></div><div class="st">Cada soldado = 1 de poder. Cada arma (até o número de soldados) = +4. Soldos: R$ 0,05 mi por soldado a cada arrecadação.</div><br>
+<div class="row"><button ${me.caixa<2?'disabled':''} onclick="send({type:'buy',what:'soldado',qty:1})">+1 soldado (R$ 2)</button><button ${me.caixa<20?'disabled':''} onclick="send({type:'buy',what:'soldado',qty:10})">+10 soldados (R$ 20)</button><button ${me.caixa<5?'disabled':''} onclick="send({type:'buy',what:'arma',qty:1})">+1 arma (R$ 5)</button><button ${me.caixa<50?'disabled':''} onclick="send({type:'buy',what:'arma',qty:10})">+10 armas (R$ 50)</button></div></div>
+${warHtml()}
+<div class="card"><h2>🗺️ Mapa — territórios</h2>${mapHtml('pick')}<br>${mapPanel(bs)}</div>
+<div class="card"><h2>Diário</h2><div class="log">${[...S.glog,...me.log].map(x=>'• '+esc(x)).join('<br>')||'Nada ainda.'}</div></div>`;
+  if(S.rep&&S.rep.n>seenRep){const r=S.rep;h+=`<div class="modal"><div class="card"><h2>📊 Relatório ${r.n}</h2>${r.players.map((p,i)=>`${tag(i)}<br>Economia: <b>${f1(p.pib)}</b> · Poder: <b>${p.power.toFixed(0)}</b> · Estados: <b>${p.estados}</b> · Imposto: ${IMPN[p.imp]}<br><br>`).join('')}<button class="on" onclick="seenRep=${r.n};render()">Continuar</button></div></div>`}
+  return h;
+}
+function render(){
+  const app=$('app'),ae=document.activeElement,keep=ae&&ae.id?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd}:null;
+  let h=`<header><h1>🇧🇷 Simulador de Presidente — 2 jogadores</h1><small>Jogo fictício. Mandato em tempo real.${conn?'':' · 🔌 Reconectando…'}</small></header>`;
+  if(!S||!S.P[S.me])h+='<div class="card">Conectando…</div>';
+  else if(S.phase=='lobby')h+=`<div class="card"><h2>Aguardando o segundo jogador…</h2>Envie o endereço desta página para o outro jogador. A partida começa quando ele entrar.</div>`;
+  else if(S.phase=='setup')h+=setupHtml();
+  else{h+=playHtml();
+    if(S.phase=='over')h+=`<div class="modal"><div class="card"><h2>🏆 Fim de jogo</h2>${tag(S.winner)} venceu e anexou todos os estados do adversário!<br><br><button class="on" onclick="send({type:'restart'})">Jogar de novo</button></div></div>`}
+  app.innerHTML=h;
+  if(keep){const el=$(keep.id);if(el){el.focus();try{el.setSelectionRange(keep.s,keep.e)}catch{}}}
+}
+connect();
+</script></body></html>

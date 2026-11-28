@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador de Presidente — 2 Jogadores</title>
+<style>
+:root{--bg:#f4f6f1;--card:#fff;--tx:#1a2a1a;--mut:#5d6b5d;--g:#009c3b;--y:#e8b800;--b:#002776;--bt:#fff;--bd:#d8ddd2;--land:#cfe8c9;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#101a12;--card:#18241b;--tx:#e8efe6;--mut:#9fb09f;--bd:#2c3d2f;--b:#7aa2ff;--bt:#0b1220;--land:#2b4a30}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.4}
+.w{max-width:960px;margin:0 auto;padding:12px}
+header{background:var(--g);color:#fff;border-bottom:4px solid var(--y);padding:12px;border-radius:10px;margin-bottom:12px}
+header h1{margin:0;font-size:1.1rem}header small{opacity:.9}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:12px}
+h2{margin:0 0 8px;font-size:1rem}.st{font-size:.82rem;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.bar{height:9px;background:var(--bd);border-radius:5px;overflow:hidden;margin:4px 0}.bar i{display:block;height:100%;background:var(--g)}
+button{font:inherit;background:var(--b);color:var(--bt);border:0;border-radius:8px;padding:8px 11px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}button.on{background:var(--g);color:#fff}button.red{background:#c0392b;color:#fff}
+input{font:inherit;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);min-width:0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.map{display:grid;grid-template-columns:repeat(14,1fr);gap:2px;max-width:480px;margin:auto}
+.map div,.map button{aspect-ratio:1;padding:0;font-size:clamp(.7rem,3vw,1.1rem)}
+.map button{background:var(--land);color:var(--tx);border:1px solid var(--bd)}.map button.sel{outline:3px solid var(--y)}.map button.coast{box-shadow:inset 0 0 0 2px #3aa0d8}
+.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal .card{max-width:440px;width:100%;margin:0}
+.log{max-height:130px;overflow:auto;font-size:.82rem;color:var(--mut)}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;color:#fff;font-weight:600}
+.srow{display:flex;gap:6px;align-items:center;margin:4px 0}.srow button.on{outline:2px solid var(--y)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1}.tabs button:not(.on){background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.guide ul{margin:6px 0 0;padding-left:20px}.guide li{margin:4px 0}.guide h2{color:var(--g)}.guide code{background:var(--bg);padding:1px 5px;border-radius:4px}
+.card{box-shadow:0 1px 3px #0000000f}.card h2{display:flex;align-items:center;gap:6px}
+button{transition:filter .15s}button:hover:not(:disabled){filter:brightness(1.12)}
+header{box-shadow:0 2px 6px #00000022}.bar{height:10px}.bar i{border-radius:5px}
+.hud{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;border-color:var(--g)}
+details.info{margin:4px 0}details.info>summary{cursor:pointer;color:var(--mut);font-size:.82rem;user-select:none}details.info>.st{margin-top:4px}
+.grid>div{min-width:0}@media (max-width:520px){.w{padding:8px}button{padding:7px 9px}}
+</style></head><body><div class="w" id="app"><div class="card">Conectando…</div></div>
+<script>
+const $=id=>document.getElementById(id),cl=(v,a=0,b=100)=>Math.max(a,Math.min(b,v)),f1=v=>(+v).toFixed(1).replace('.',',');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const AREAS=[['saude','🏥 Saúde'],['edu','📚 Educação'],['seg','🛡️ Segurança']];
+const IMPN={baixo:'Baixo',medio:'Médio',alto:'Alto'},IMPV={baixo:[4,5],medio:[6,1],alto:[9,-3]};
+const COL=['#2a6df4','#e0472f'],HUE=[215,5];
+const cellColor=(p,i)=>`hsl(${HUE[p]} 65% ${28+i*9}%)`;
+let warPct=50,S=null,ws,conn=false,draft={name:null,st:''},selSt=null,selCell=null,seenRep=0;
+const newTok=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+let tok=null,pending=null,kicked=false,peeked=false,tab='jogo';
+try{tok=sessionStorage.getItem('tok')}catch{}
+const remember=()=>{try{sessionStorage.setItem('tok',tok);localStorage.setItem('last',tok)}catch{}};
+const lastTok=()=>{try{return localStorage.getItem('last')||localStorage.getItem('tok')}catch{return null}};
+function claim(i){send({type:'claim',slot:i,token:tok});send({type:'join',token:tok})}
+function resetRoom(){if(confirm('Apagar a partida salva e começar uma sala nova?'))send({type:'resetRoom'})}
+function resumeYes(){tok=lastTok();pending=null;remember();send({type:'join',token:tok})}
+function resumeNew(){pending=null;tok=newTok();remember();send({type:'join',token:tok})}
+function resumeNo(){const l=lastTok();pending=null;send({type:'abandon',token:l})}
+function leaveGame(){if(confirm('Abandonar a partida? Seu país será perdido e a sala volta ao início.'))send({type:'abandon',token:tok})}
+const send=m=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(m))};
+const A=(type,stateId,x)=>send({type,stateId,...x});
+function connect(){
+  ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{conn=true;
+    if(tok){remember();send({type:'join',token:tok});return}
+    if(lastTok()&&!peeked){peeked=true;send({type:'peek',token:lastTok()});return}
+    tok=newTok();remember();send({type:'join',token:tok})};
+  ws.onmessage=e=>{const d=JSON.parse(e.data);
+    if(d.resume!==undefined){if(d.resume){pending=d.resume;render()}else{try{localStorage.removeItem('last')}catch{}tok=newTok();remember();send({type:'join',token:tok})}return}
+    if(d.kicked){kicked=true;render();return}
+    if(d.abandoned){try{sessionStorage.removeItem('tok');localStorage.removeItem('last');localStorage.removeItem('tok')}catch{}location.reload();return}
+    if(d.full){const sl=d.slots||[];$('app').innerHTML=`<div class="card"><h2>Sala cheia</h2>Os dois lugares já estão ocupados${sl.some(x=>!x.online)?', mas há jogador(es) desconectado(s). Se um deles era você (outro navegador, dados limpos…), assuma a vaga:':'.'}<div class="row" style="margin-top:10px">${sl.filter(x=>!x.online).map(x=>`<button class="on" onclick="claim(${x.i})">Assumir vaga de ${esc(x.name||'Jogador '+(x.i+1))}</button>`).join('')}${sl.every(x=>!x.online)?'<button class="red" onclick="resetRoom()">Apagar partida e começar nova</button>':''}</div></div>`;return}S=d;render()};
+  ws.onclose=()=>{conn=false;if(!tok)peeked=false;if(kicked)return;if(S)render();setTimeout(connect,1500)};
+}
+const bar=v=>`<div class="bar"><i style="width:${cl(v)}%"></i></div>`;
+const pname=i=>esc(S.P[i].name||('Jogador '+(i+1)));
+const tag=i=>`<span class="pill" style="background:${COL[i]}">${pname(i)}</span>`;
+
+function mapHtml(fn){
+  const own={};S.P.forEach((p,pi)=>p&&p.states.forEach((s,si)=>s.cells.forEach(c=>own[c]={p:pi,s,si})));
+  return `<div class="map">${S.map.join('').split('').map((c,i)=>{
+    if(c!='#')return '<div></div>';const o=own[i];
+    const sym=o?(({mina:'⛏️',fazenda:'🌾',petroleo:'🛢️',fabrica:'🏭',porto:'⚓',usina:'🔌',centro:'🧪'})[o.s.builds[i]]||o.si+1):'';
+    return `<button style="${o?`background:${cellColor(o.p,o.si)};color:#fff`:''}" class="${selCell==i?'sel':''} ${S.coast.includes(i)?'coast':''}" ${fn=='paint'&&S.coast.includes(i)&&!o?'disabled':''} onclick="${fn}(${i})">${sym}</button>`}).join('')}</div>`;
+}
+function paint(i){if(selSt!=null)send({type:'paint',cell:i,stateId:selSt})}
+function pick(i){const me=S.P[S.me],owned=S.P.some(q=>q.states.some(s=>s.cells.includes(i)));if(!owned||me.states.some(s=>s.cells.includes(i))){selCell=i;render()}}
+const adj=(s,i)=>s.cells.some(c=>Math.abs(Math.floor(c/14)-Math.floor(i/14))<=1&&Math.abs(c%14-i%14)<=1);
+const f2=v=>v.toFixed(2).replace('.',','),tm=(p,b)=>p.tech[b]?S.TECH[b].niveis[p.tech[b]-1].mult:1;
+function mapPanel(bs){
+  const me=S.P[S.me];
+  if(bs&&bs.builds[selCell]){const t=bs.builds[selCell],ic={mina:'⛏️ Mina',fazenda:'🌾 Fazenda',petroleo:'🛢️ Estação de petróleo',fabrica:'🏭 Fábrica',porto:'⚓ Porto',usina:'🔌 Usina',centro:'🧪 Centro tecnológico'},cs={mina:24,fazenda:14,petroleo:60,fabrica:40,porto:50,usina:55,centro:70};
+    return `<div class="st"><b>${ic[t]}</b> em ${esc(bs.name)}. Demolir libera o quadrado para outra construção e devolve metade do custo.</div><div class="row" style="margin-top:6px"><button class="red" onclick="if(confirm('Demolir ${ic[t]}?')){A('demolish',${bs.id},{cell:${selCell}});selCell=null}">🧨 Demolir (+R$ ${cs[t]/2} mi)</button></div>`}
+  if(bs){
+    if(S.coast.includes(selCell))return `<div class="st">🌊 Litoral: só aceita estação de petróleo (minas e fazendas não podem ser construídas no litoral).</div><div class="row" style="margin-top:6px"><button ${me.caixa<60?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'petroleo'});selCell=null">🛢️ Estação de petróleo — R$ 60 mi (≈ +${f1(8*S.oil*tm(me,'petroleo'))} mi/min agora)</button><button ${me.caixa<50?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'porto'});selCell=null">⚓ Porto — R$ 50 mi (+4 mi/min, +8 com acordo comercial)</button></div>`;
+    return `<div class="st">Interior: mina, fazenda, fábrica, usina ou centro tecnológico (petróleo e porto só no litoral).</div><div class="row" style="margin-top:6px"><button ${me.caixa<24?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'mina'});selCell=null">⛏️ Mina — R$ 24 mi (+${f1(3*tm(me,'mina'))} mi/min)</button><button ${me.caixa<14?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'fazenda'});selCell=null">🌾 Fazenda — R$ 14 mi (+${f1(2*tm(me,'fazenda'))} mi/min, sobe com a economia do estado)</button><button ${me.caixa<40?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'fabrica'});selCell=null">🏭 Fábrica — R$ 40 mi (+3 mi/min, +1 por mina/fazenda no estado, até 6)</button><button ${me.caixa<55?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'usina'});selCell=null">🔌 Usina — R$ 55 mi (+3 mi/min; +15% nas minas, fazendas e fábricas do estado, até 2 usinas)</button><button ${me.caixa<70?'disabled':''} onclick="A('build',${bs.id},{cell:${selCell},t:'centro'});selCell=null">🧪 Centro tecnológico — R$ 70 mi (+1 mi/min; pesquisas +20% mais rápidas, até 3)</button></div>`;
+  }
+  if(selCell!=null){const req=me.colReq,opts=me.states.filter(s=>adj(s,selCell));
+    return `<div class="st">Território livre.${S.coast.includes(selCell)?' 🌊 Litoral: depois de ocupar, dá para construir estação de petróleo aqui.':''} Para ocupar, seu poder em casa precisa ser ≥ ${req.toFixed(0)} (você tem ${me.power.toFixed(0)}); a ocupação causa algumas baixas${me.colCd>0?` · espere ${me.colCd}s`:''}. O quadrado precisa encostar em um estado seu. Países maiores ficam com custos maiores.</div><div class="row" style="margin-top:6px">${opts.map(s=>`<button class="on" ${me.colCd>0||me.power<req?'disabled':''} onclick="A('colonize',${s.id},{cell:${selCell}});selCell=null">Ocupar para ${esc(s.name)}</button>`).join('')||'<span class="st">Nenhum estado seu encosta neste quadrado.</span>'}</div>`}
+  return '<div class="st">Toque num quadrado seu para construir ou demolir (estação de petróleo só nos quadrados de litoral, com borda azul) ou num quadrado livre (verde-claro, sem dono) para ocupá-lo com o exército. Azul = jogador 1, vermelho = jogador 2.</div>';
+}
+function dipHtml(){
+  const me=S.P[S.me],d=S.dip,o=d.offer,truce=Math.max(0,d.truce-S.t),mine=d.sanc[S.me],theirs=d.sanc[1-S.me];
+  return `<div class="card"><h2>📈 Macroeconomia</h2><div class="st">Inflação: <b>${f1(me.infl)}%</b> (sobe com a dívida; acima de 4% reduz arrecadação e satisfação) · Diversificação: <b>${me.div}</b> tipos de construção (cada tipo +4% de receita, até 4; também protege de crises)</div>${me.crisis>0?`<div style="color:#c0392b"><b>📉 Crise econômica!</b> faltam ${me.crisis}s · arrecadação reduzida e população mais insatisfeita</div>`:'<div class="st">Sem crise agora. Crises ficam mais prováveis com dívida acima de 40% do PIB e menos com 3+ tipos de construção.</div>'}</div>
+<div class="card"><h2>🤝 Diplomacia</h2><div class="st">Relação: <b>${Math.round(d.rel)}</b> (−100 a 100) · ${d.trade?'🤝 acordo comercial ativo (+8% de receita, porto rende mais)':'sem acordo comercial'}${truce?` · 🕊️ cessar-fogo (${truce}s)`:''}${theirs?' · 🚫 você está sob sanções (−10% de receita)':''}</div>
+${o?(o.from==S.me?'<div class="st">Proposta enviada, aguardando resposta…</div>':`<div class="row" style="margin:6px 0"><b>📨 ${pname(o.from)} propõe ${o.kind=='trade'?'acordo comercial':'cessar-fogo de 3 min'}</b><button class="on" onclick="send({type:'answer',yes:true})">Aceitar</button><button class="red" onclick="send({type:'answer',yes:false})">Recusar</button></div>`):''}
+<div class="row" style="margin-top:6px"><button ${o||d.trade?'disabled':''} onclick="send({type:'offer',kind:'trade'})">Propor acordo comercial</button><button ${o||truce?'disabled':''} onclick="send({type:'offer',kind:'truce'})">Propor cessar-fogo</button>${d.trade?`<button class="red" onclick="send({type:'cancelTrade'})">Romper acordo</button>`:''}<button class="${mine?'on':''}" onclick="send({type:'sanction'})">${mine?'Levantar sanções':'Impor sanções'}</button></div><div class="st">Invadir rompe o acordo e derruba a relação em 40. Sanções cortam o acordo e reduzem a receita do alvo em 10%. Propostas expiram em 60s.</div></div>`;
+}
+
+function tabsHtml(){return `<div class="tabs"><button class="${tab=='jogo'?'on':''}" onclick="setTab('jogo')">🎮 Jogo</button><button class="${tab=='guia'?'on':''}" onclick="setTab('guia')">📖 Guia de mecânicas</button></div>`}
+const openInfo=new Set();
+function tidy(){let n=0;document.querySelectorAll('#app .card > .st').forEach(el=>{
+  if(el.textContent.length<140||el.closest('.modal')||el.closest('[style*="border:2px"]'))return;
+  const i=n++,d=document.createElement('details'),sm=document.createElement('summary');d.className='info';sm.textContent='ℹ️ Como funciona';d.appendChild(sm);
+  el.replaceWith(d);d.appendChild(el);d.open=openInfo.has(i);d.addEventListener('toggle',()=>d.open?openInfo.add(i):openInfo.delete(i))})}
+const compCost=(s,R)=>Math.round(30*(1+0.4*(s.emp||0))*R.cm);
+function budHtml(){
+  const b=S.P[S.me].bud,nm={mina:'⛏️ Minas',fazenda:'🌾 Fazendas',petroleo:'🛢️ Petróleo',fabrica:'🏭 Fábricas',porto:'⚓ Portos',usina:'🔌 Usinas',centro:'🧪 Centros tecnológicos',emp:'🏢 Empresas'};
+  const rows=[['🏛️ Impostos (com bônus e perdas)',b.tax],...Object.keys(nm).filter(k=>b.by[k]>0).map(k=>[nm[k],b.by[k]]),['🪖 Soldos e armas',-b.up],['🏦 Juros da dívida',-b.jr]];
+  const net=rows.reduce((a,r)=>a+r[1],0),fm=v=>(v<0?'−':'+')+'R$ '+f1(Math.abs(v))+' mi';
+  return rows.map(r=>`<div class="srow"><span style="flex:1">${r[0]}</span><b style="color:${r[1]<0?'#c0392b':'inherit'}">${fm(r[1])}</b></div>`).join('')+`<div class="srow" style="border-top:1px solid var(--bd);padding-top:4px"><span style="flex:1"><b>Saldo estimado</b></span><b style="color:${net<0?'#c0392b':'var(--g)'}">${fm(net)}</b></div>`}
+function setTab(t){tab=t;render();window.scrollTo(0,0)}
+function guideHtml(){return `<div class="guide">
+<div class="card"><h2>🎯 Objetivo</h2><ul>
+<li>Vença anexando <b>todos os estados</b> do adversário. Quem fica sem estados perde.</li>
+<li>Você governa um país fictício em <b>tempo real</b>: equilibre economia, população, dívida e exército, e decida quando negociar ou atacar.</li>
+<li>O jogo segue rodando enquanto você lê este guia. Ele só para se alguém pausar ou se o adversário estiver desconectado.</li></ul></div>
+
+<div class="card"><h2>🧭 Começo da partida</h2><ul>
+<li>Escolha o <b>nome do país</b> e crie até <b>5 estados</b>, com no máximo <b>20 quadrados</b> no total.</li>
+<li>Cada estado precisa de ao menos 1 quadrado. Quadrados do adversário ficam bloqueados.</li>
+<li><b>Litoral</b> (borda azul) não pode ser escolhido na montagem, mas pode ser ocupado depois, se encostar no seu território.</li>
+<li>Todos começam com <b>R$ 50 mi</b>, imposto médio, saúde/educação/segurança em 50 e PIB 100 por estado.</li></ul></div>
+
+<div class="card"><h2>⏱️ Relógio do jogo</h2><ul>
+<li>A cada <b>40 s</b>: fecha o ciclo de saúde, educação e segurança e sorteia uma nova demanda.</li>
+<li>A cada <b>60 s</b>: arrecadação (impostos + construções − soldos − juros), população e satisfação são atualizadas. O preço do petróleo muda no meio de cada minuto.</li>
+<li>A cada <b>5 min</b>: relatório e variação do PIB (imposto e educação). Também é quando pode surgir uma crise.</li>
+<li>O investimento automático roda a cada 5 s.</li></ul></div>
+
+<div class="card"><h2>🏥📚🛡️ Saúde, educação e segurança</h2><ul>
+<li>Cada estado tem 3 áreas de 0 a 100. Você investe R$ 1 mi por clique. O limite por ciclo é <code>6 × custo do tamanho</code>, arredondado para cima.</li>
+<li>A <b>demanda</b> de cada área sorteia de 1 a 3 mi por ciclo. Resultado: investir <b>menos</b> que a demanda = −1; <b>igual ou +1</b> = fica; <b>+2</b> = +1; <b>+3 ou mais</b> = +2.</li>
+<li>O botão <b>Auto</b> investe com o caixa: Manter (= demanda), Subir 1 (+2) ou Subir 2 (+3).</li>
+<li><b>Saúde</b> multiplica o imposto (×0,5 a ×2) e ajuda no crescimento da população.</li>
+<li><b>Educação</b> aumenta o crescimento do PIB a cada 5 min, o retorno do investimento na economia, acelera pesquisas e reduz o desemprego.</li>
+<li><b>Segurança</b> aumenta a defesa contra invasões e melhora a satisfação.</li></ul></div>
+
+<div class="card"><h2>💰 Economia, impostos e tamanho do país</h2><ul>
+<li><b>PIB</b> é a economia de cada estado. Investir na economia custa mais a cada vez, tem espera de 60 s e o ganho diminui a cada uso. Ele rende crescimento do PIB e imposto.</li>
+<li><b>Imposto</b> do país: Baixo (+4 mi por estado, PIB +5% a cada 5 min), Médio (+6, +1%) ou Alto (+9, −3%). Imposto alto derruba muito a satisfação (−25); baixo a eleva (+5).</li>
+<li>Estados com mais quadrados arrecadam mais (+15% por quadrado extra), mas <b>todos os custos</b> do país sobem 8% por quadrado extra.</li>
+<li>Soldos: R$ 0,10 mi por soldado e R$ 0,03 por arma a cada arrecadação.</li></ul></div>
+
+<div class="card"><h2>👥 População, satisfação e desemprego</h2><ul>
+<li>Cada quadrado começa com 500 mil habitantes. A população cresce cerca de 0,4% por minuto, mais rápido com saúde alta.</li>
+<li><b>Satisfação</b> (0 a 100) caminha para uma meta calculada a partir de saúde, educação, segurança, imposto, desemprego, inflação, dívida e crise. Abaixo de 30, há <b>emigração</b>.</li>
+<li><b>Desemprego</b> cai com PIB por quadrado, construções (empregos) e educação, e sobe se a população cresce mais que a economia.</li>
+<li>Emprego, satisfação e população <b>alteram o imposto</b> arrecadado. Satisfação baixa também reduz a produção das construções e empresas (até −30% com satisfação 0).</li></ul></div>
+
+<div class="card"><h2>🏦 Dívida, inflação e crises</h2><ul>
+<li><b>Empréstimo</b> de R$ 50 mi por clique, com limite de <code>150 + 50% do PIB</code>. Juros de 2% da dívida por minuto. Pague quando puder.</li>
+<li><b>Inflação</b> = <code>2% + 25 × dívida/PIB</code> (máx. 30%). Acima de 4% reduz a arrecadação; acima de 6% reduz a satisfação.</li>
+<li><b>Crise econômica</b>: a cada 5 min há 15% de chance (40% se a dívida passar de 40% do PIB). Dura 2 min: arrecadação cai e a população fica mais insatisfeita.</li>
+<li><b>Diversificação</b>: cada tipo diferente de construção dá +4% de receita (até 4 tipos). Com 3 ou mais tipos, a chance de crise cai muito e o impacto é menor.</li></ul></div>
+
+<div class="card"><h2>🏢 Empresas</h2><ul>
+<li>Cada estado pode ter até <b>5 empresas</b>. Abrir custa R$ 30 mi (mais 40% a cada empresa já aberta, vezes o custo de tamanho do país).</li>
+<li>Cada empresa rende cerca de R$ 2,5 mi/min, mais com <b>educação</b> alta e população grande (até ×1,5), e reduz o <b>desemprego</b> em 1,5 ponto.</li>
+<li>Acordo comercial dá +25% à renda das empresas; sanções tiram 25%. Imposto alto tira 15%, imposto baixo dá +10%.</li>
+<li>Em <b>crise econômica</b> cada estado pode perder uma empresa por minuto (12% de chance; metade disso com 3+ tipos de construção).</li></ul></div>
+<div class="card"><h2>🏗️ Construções</h2><ul>
+<li>Toque num quadrado seu sem construção. <b>Interior</b>: mina, fazenda e fábrica. <b>Litoral</b>: estação de petróleo e porto.</li>
+<li>⛏️ <b>Mina</b> R$ 24 mi: +3 mi/min.</li>
+<li>🌾 <b>Fazenda</b> R$ 14 mi: +2 mi/min, cresce com a economia do estado.</li>
+<li>🏭 <b>Fábrica</b> R$ 40 mi: +3 mi/min, mais 1 por mina ou fazenda no mesmo estado, até 6 (cadeia produtiva).</li>
+<li>🛢️ <b>Estação de petróleo</b> R$ 60 mi: 8 mi/min × preço do petróleo (×0,6 a ×1,6, muda a cada minuto e vale para os dois países).</li>
+<li>⚓ <b>Porto</b> R$ 50 mi: +4 mi/min, ou +8 com acordo comercial ativo.</li>
+<li>🔌 <b>Usina</b> R$ 55 mi: +3 mi/min e +15% nas minas, fazendas e fábricas do mesmo estado (até 2 usinas por estado).</li>
+<li>🧪 <b>Centro tecnológico</b> R$ 70 mi: +1 mi/min e pesquisas 20% mais rápidas por centro (até 3 no país).</li>
+<li>💼 O card <b>Orçamento</b> mostra de onde vem cada real por minuto e o saldo estimado, já descontando soldos e juros.</li>
+<li>🧨 <b>Demolir</b>: toque numa construção sua e escolha demolir. Devolve 50% do custo e libera o quadrado.</li></ul></div>
+
+<div class="card"><h2>🔬 Pesquisas</h2><ul>
+<li>Cinco ramos (petróleo, minas, fazendas, fábricas e portos), três níveis cada. O nível novo <b>substitui</b> o anterior; o multiplicador final vai de ×1,8 a ×2,3, conforme o ramo.</li>
+<li>Uma pesquisa por vez. O custo é cobrado ao iniciar, e é preciso ter ao menos 1 construção do tipo. Cancelar devolve 50%.</li>
+<li>Custos: petróleo 120/250/500, minas 80/180/380, fazendas 60/140/300, fábricas 90/200/420, portos 70/160/340 (R$ mi). Quanto maior a educação média, mais rápida a pesquisa (×0,5 a ×1,5).</li></ul></div>
+
+<div class="card"><h2>🪖 Exército e território livre</h2><ul>
+<li>Soldado R$ 2 mi (poder 1). Arma R$ 5 mi (+4 de poder, até o número de soldados).</li>
+<li><b>Ocupar território livre</b>: o quadrado precisa encostar (inclusive na diagonal) num estado seu. Exige poder em casa ≥ <code>8 + 1,5 × quadrados</code>, custa algumas baixas e tem espera de 10 s. Quadrados de litoral livres também podem ser ocupados.</li></ul></div>
+
+<div class="card"><h2>⚔️ Guerra</h2><ul>
+<li>Envie 25%, 50% ou 100% das tropas (mínimo de 5 soldados) contra um estado inimigo. Depois de cada batalha há espera de 30 s.</li>
+<li><b>Defesa</b> = poder em casa × (1 + segurança/100) × 1,1 + 5 + 3 por quadrado.</li>
+<li>A batalha dura vários segundos: a barra de conquista avança se seu poder for bem maior que a defesa e recua caso contrário. Os dois lados perdem tropas a cada segundo, mais quem está em desvantagem. Dura no máximo 120 s.</li>
+<li><b>Vitória</b>: o estado é anexado com saúde/educação/segurança reduzidas em 30%. <b>Derrota</b>: as tropas acabam ou o tempo estoura. Dá para <b>recuar</b> e recuperar as tropas.</li>
+<li>Invadir rompe qualquer acordo comercial e derruba a relação em 40.</li></ul></div>
+
+<div class="card"><h2>🤝 Diplomacia</h2><ul>
+<li><b>Relação</b> vai de −100 a 100. Acordos e cessar-fogo sobem; recusas, sanções e invasões derrubam.</li>
+<li><b>Acordo comercial</b> (proposto e aceito): +8% de receita para os dois e portos mais fortes. Dá para romper.</li>
+<li><b>Cessar-fogo</b> de 3 min: encerra invasões em andamento e bloqueia novas.</li>
+<li><b>Sanções</b>: cortam o acordo comercial e reduzem a receita do alvo em 10%. Podem ser levantadas.</li>
+<li>Propostas expiram em 60 s.</li></ul></div>
+
+<div class="card"><h2>🔌 Conexão, pausa e salvamento</h2><ul>
+<li>Cada jogador pode <b>pausar 3 vezes</b>; qualquer um pode retomar. Se o adversário cair, o jogo pausa sozinho.</li>
+<li>O servidor <b>salva a partida</b> a cada 30 s e ao desconectar. Ao voltar, escolha: continuar, entrar como outro jogador ou abandonar.</li>
+<li>Se a sala parecer cheia, assuma a vaga de um jogador desconectado ou apague a partida.</li></ul></div>
+
+<div class="card"><h2>💡 Dicas</h2><ul>
+<li>Comece com fazendas e minas, e use o Auto em Manter para não deixar as áreas caírem.</li>
+<li>Evite dívida alta: ela gera inflação, insatisfação e mais chance de crise.</li>
+<li>Diversifique: 3 tipos de construção já protegem bem da crise e rendem mais.</li>
+<li>Segurança e exército em casa decidem guerras. Antes de invadir, compare seu poder com a defesa mostrada.</li></ul></div>
+</div>`}
+function techHtml(){
+  const me=S.P[S.me],T=S.TECH,avg=me.states.reduce((a,s)=>a+s.st.edu,0)/Math.max(1,me.states.length),rate=cl(1+(avg-50)/200,0.5,1.5)*(1+0.2*Math.min(3,me.states.reduce((a,s)=>a+Object.values(s.builds).filter(x=>x=='centro').length,0)));
+  const has=b=>me.states.some(s=>Object.values(s.builds).includes(b));
+  let h=`<div class="card"><h2>🔬 Pesquisas <span class="st">(${Object.keys(T).length} ramos)</span></h2><div class="st">Uma pesquisa por vez. O custo é cobrado ao iniciar e é preciso ter ao menos 1 construção do tipo. A educação média do país acelera as pesquisas (agora ×${f2(rate)}). O novo nível substitui o anterior.</div>`;
+  if(me.res){const r=me.res,left=Math.ceil((r.time-r.prog)/rate);h+=`<div style="margin:8px 0"><b>Em andamento:</b> ${T[r.branch].icon} ${esc(T[r.branch].niveis[r.level-1].n)} — faltam ~${left}s${bar(r.prog/r.time*100)}<button class="red" onclick="send({type:'cancelRes'})">Cancelar (devolve 50%)</button></div>`}
+  h+='<div class="grid" style="margin-top:8px">'+Object.keys(T).map(b=>{const t=T[b],lv=me.tech[b],N=t.niveis[lv];
+    return `<div><b>${t.icon} ${t.nome}</b> — nível ${lv}/3 · rende ×${f2(tm(me,b))}${lv<3?`<div class="st">Próxima: <b>${esc(N.n)}</b> → ×${f2(N.mult)}<br>R$ ${N.cost} mi · ~${Math.round(N.time/rate)}s</div><button ${me.res||me.caixa<N.cost||!has(b)?'disabled':''} onclick="send({type:'research',branch:'${b}'})">Pesquisar</button>${!has(b)?`<div class="st">Construa ao menos 1 (${t.nome.toLowerCase()}) antes.${b=='porto'?' Portos só no litoral: ocupe um quadrado de litoral livre para ter onde construir.':''}</div>`:me.res?'<div class="st">Termine ou cancele a pesquisa em andamento.</div>':me.caixa<N.cost?`<div class="st">Faltam R$ ${f1(N.cost-me.caixa)} mi.</div>`:''}`:'<div class="st">✅ Nível máximo</div>'}</div>`}).join('')+'</div></div>';
+  return h;
+}
+function addSt(){send({type:'addState',name:draft.st});draft.st=''}
+function ready(){send({type:'ready',name:draft.name})}
+
+function setupHtml(){
+  const me=S.P[S.me],op=S.P[1-S.me];
+  if(draft.name===null)draft.name=me.name||'';
+  if(!me.states.some(s=>s.id==selSt))selSt=me.states.length?me.states[0].id:null;
+  const total=me.states.reduce((a,s)=>a+s.cells.length,0),ok=draft.name.trim()&&me.states.length&&me.states.every(s=>s.cells.length);
+  const dis=me.ready?'disabled':'';
+  return `<div class="card"><h2>1. Nome do seu país</h2><input id="nm" maxlength="20" placeholder="Ex.: República Verde" value="${esc(draft.name)}" oninput="draft.name=this.value;send({type:'name',name:this.value})" ${dis}></div>
+<div class="card"><h2>2. Seus estados e quadrados</h2>
+${me.states.map((s,i)=>`<div class="srow"><button class="${selSt==s.id?'on':''}" style="background:${cellColor(S.me,i)};color:#fff" onclick="selSt=${s.id};render()" ${dis}>${i+1}. ${esc(s.name)}</button><span class="st">${s.cells.length} quadrados</span><button class="red" onclick="A('delState',${s.id})" ${dis}>✕</button></div>`).join('')||'<div class="st">Crie o primeiro estado abaixo.</div>'}
+<div class="row" style="margin:8px 0"><input id="sn" maxlength="20" placeholder="Nome do estado" value="${esc(draft.st)}" oninput="draft.st=this.value" onkeydown="if(event.key=='Enter')addSt()" ${dis}><button onclick="addSt()" ${me.states.length>=S.max.states||me.ready?'disabled':''}>+ Adicionar estado (${me.states.length}/${S.max.states})</button></div>
+<div class="st">Quadrados usados: ${total}/${S.max.cells}. Escolha um estado e toque nos quadrados do mapa para incluí-lo; toque de novo para remover. Quadrados do adversário ficam bloqueados. Quadrados com borda azul são litoral: não podem ser escolhidos agora. Durante o jogo você poderá ocupar os de litoral que encostarem no seu território, e só neles dá para construir estações de petróleo.</div><br>
+${mapHtml('paint')}<br>
+<div class="row">${me.ready?`<button onclick="send({type:'unready'})">Cancelar pronto</button><span class="st">Aguardando o adversário…</span>`:`<button class="on" onclick="ready()" ${ok?'':'disabled'}>Estou pronto</button>${ok?'':'<span class="st">Informe o nome do país e coloque ao menos 1 quadrado em cada estado.</span>'}`}</div></div>
+<div class="card"><b>Adversário:</b> ${tag(1-S.me)} ${op.ready?'✅ pronto':'⏳ montando o país'} ${op.online?'':'· 🔌 desconectado'}</div>`;
+}
+
+function bars(title,key,fmt){
+  const v=S.P.map(p=>p[key]),mx=Math.max(1,...v),lead=v[0]==v[1]?'empate':pname(v[0]>v[1]?0:1);
+  return `<div><b>${title}</b> <span class="st">líder: ${lead}</span>${S.P.map((p,i)=>`<div class="st">${pname(i)}: <b>${fmt(v[i])}</b></div><div class="bar"><i style="width:${v[i]/mx*100}%;background:${COL[i]}"></i></div>`).join('')}</div>`;
+}
+function line(key){
+  const h=S.hist;if(h.length<2)return '<div class="st">Coletando histórico…</div>';
+  const mx=Math.max(1,...h.flatMap(x=>x[key])),W=300,H=90,n=h.length-1;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:90px;background:var(--bg);border-radius:6px">${[0,1].map(i=>`<polyline fill="none" stroke="${COL[i]}" stroke-width="2" points="${h.map((x,j)=>`${(j/n*W).toFixed(1)},${(H-4-x[key][i]/mx*(H-8)).toFixed(1)}`).join(' ')}"/>`).join('')}</svg>`;
+}
+function stateCard(s,si){
+  const me=S.P[S.me],R=me.rules,c=Math.round((5+s.ecoN*0.6)*R.cm),f2=v=>v.toFixed(2).replace('.',','),hf=Math.max(0.5,1+0.02*(s.st.saude-50)),
+  base=IMPV[me.imp][0]*s.eco/100*(1+0.15*Math.max(0,s.cells.length-1)),tx=base*hf*(s.fx||1),gain=0.08*(0.5+s.st.edu/100)/(1+0.12*s.ecoN),ret=tx*gain,eb=(s.st.edu-50)/6,
+  fx={saude:`Efeito: imposto ×${f2(hf)} · cada +10 pontos ≈ +R$ ${f2(base*0.2)} mi/min`,edu:`Efeito: crescimento ${eb>0?'+':''}${f1(eb)}%/5min (+10 pontos = +1,7%) · economia rende ×${f2(0.5+s.st.edu/100)}`,seg:`Efeito: defesa ×${f2((1+s.st.seg/100)*1.1)}`};
+  const hint=k=>{const df=s.inv[k]-s.dem[k];
+    return df<0?`<b style="color:#c0392b">📉 Vai CAIR (−1).</b> Invista mais ${-df} para manter.`:df<2?`<b>➖ Vai ficar igual.</b> Invista mais ${2-df} para subir 1.`:df==2?`<b style="color:var(--g)">📈 Vai subir 1.</b> Invista mais 1 para subir 2.`:`<b style="color:var(--g)">📈 Vai subir 2 (máximo).</b>`};
+  return `<div class="card" style="border-left:6px solid ${cellColor(S.me,si)}"><h2>${si+1}. ${esc(s.name)} <span class="st">PIB ${f1(s.eco)} · ${s.cells.length} quadrados${s.cells.some(c=>S.coast.includes(c))?' · 🌊 litoral':''} · imposto ≈ R$ ${f1(tx)} mi/min</span></h2><div class="st">👥 ${Math.round(s.pop).toLocaleString('pt-BR')} mil hab. · 😊 satisfação ${Math.round(s.sat)}/100 · 📉 desemprego ${f1(s.unemp)}%${s.sat<30?' · <b style="color:#c0392b">emigração!</b>':''}${bar(s.sat)}</div><div class="grid">${AREAS.map(([k,n])=>`<div><b>${n}</b> — ${s.st[k]}/100${bar(s.st[k])}<div class="st">${fx[k]}</div><div style="margin:4px 0">Investido neste ciclo: <b>R$ ${s.inv[k]} mi</b> · Demanda: <b>${s.dem[k]} mi</b></div><div class="st">${hint(k)}</div><button ${me.caixa<1||s.inv[k]>=R.cap?'disabled':''} onclick="A('inv',${s.id},{area:'${k}'})">Investir R$ 1 mi</button><div class="row" style="margin-top:6px;gap:4px"><span class="st">Auto (usa o caixa):</span>${[['Off',0],['Manter',1],['Subir 1',2],['Subir 2',3]].map(([t,l])=>`<button class="${((s.auto&&s.auto[k])||0)==l?'on':''}" style="padding:3px 7px;font-size:.78rem" onclick="A('auto',${s.id},{area:'${k}',level:${l}})">${t}</button>`).join('')}</div></div>`).join('')}</div><br>
+<button ${s.cd>0||me.caixa<c?'disabled':''} onclick="A('eco',${s.id})">💰 Investir na economia: R$ ${c} mi → +${f1(gain*100)}% PIB, retorno ≈ +R$ ${f2(ret)} mi/min${s.cd>0?' · espere '+s.cd+'s':''}</button> <button ${(s.emp||0)>=5||me.caixa<compCost(s,R)?'disabled':''} onclick="A('company',${s.id})">🏢 Abrir empresa: R$ ${compCost(s,R)} mi → até +R$ ${f1(2.5*(0.5+s.st.edu/100)*Math.min(1.5,s.pop/(500*s.cells.length)))} mi/min e −1,5 pt de desemprego · ${s.emp||0}/5</button></div>`;
+}
+function warHtml(){
+  const me=S.P[S.me],oi=1-S.me,op=S.P[oi];let h='';
+  if(op.war){const w=op.war,m=me.states.find(x=>x.id==w.sid);
+    h+=`<div class="card" style="border:2px solid #c0392b"><h2>🚨 ${pname(oi)} está invadindo ${m?esc(m.name):'um estado seu'}!</h2>Conquista inimiga:${bar(w.prog/w.res*100)}<div class="st">Invasores: ${Math.floor(w.sol)} soldados, ${Math.floor(w.arm)} armas · poder ${w.A.toFixed(0)} contra sua defesa ${w.D.toFixed(0)}. Compre soldados e armas agora!</div></div>`}
+  if(me.war){const w=me.war;
+    h+=`<div class="card" style="border:2px solid ${COL[S.me]}"><h2>⚔️ Sua invasão a ${esc(w.name)}</h2>Conquista:${bar(w.prog/w.res*100)}<div class="st">Suas tropas em campo: ${Math.floor(w.sol)} soldados, ${Math.floor(w.arm)} armas · poder ${w.A.toFixed(0)} x defesa ${w.D.toFixed(0)} · ${w.t}s</div><br><button class="red" onclick="send({type:'retreat'})">Recuar tropas</button></div>`}
+  else{
+    const sol=Math.floor(me.soldados*warPct/100),arm=Math.floor(me.armas*warPct/100),pw=sol+Math.min(arm,sol)*4;
+    h+=`<div class="card"><h2>⚔️ Invadir ${pname(oi)}</h2><div class="st">As tropas enviadas saem de casa e a batalha dura vários segundos: os dois lados perdem tropas a cada segundo e o estado só cai quando a barra de conquista chega ao fim. Defesa = poder em casa × (1 + segurança/100) × 1,1 + milícia. Se seu poder não for bem maior, a invasão trava ou fracassa. Mínimo de 5 soldados. Espera de 30s após cada batalha${me.atkCd>0?` (faltam ${me.atkCd}s)`:''}.</div>
+<div class="row" style="margin:8px 0">Enviar: ${[25,50,100].map(x=>`<button class="${warPct==x?'on':''}" onclick="warPct=${x};render()">${x}%</button>`).join('')} <span class="st">= ${sol} soldados, ${arm} armas, poder ${pw}</span></div>
+${op.states.map(s=>{const D=op.power*(1+s.st.seg/100)*1.1+5+s.cells.length*3;return `<div class="srow"><span style="flex:1"><b>${esc(s.name)}</b> <span class="st">segurança ${s.st.seg} · ${s.cells.length} quadrados · defesa ${D.toFixed(0)}</span></span><button class="red" ${me.atkCd>0||sol<5||S.t<S.dip.truce?'disabled':''} onclick="A('attack',${s.id},{pct:warPct})">Invadir</button></div>`}).join('')}</div>`}
+  return h;
+}
+function playHtml(){
+  const me=S.P[S.me],op=S.P[1-S.me],oi=1-S.me;
+  if(selCell!=null&&S.P.some(q=>q.states.some(s=>s.cells.includes(selCell)))&&!me.states.some(s=>s.cells.includes(selCell)))selCell=null;
+  const bs=selCell!=null&&me.states.find(s=>s.cells.includes(selCell));
+  const myPow=me.power;
+  let h='';
+  if(!op.online)h+='<div class="card">⏸️ Jogo pausado: o adversário está desconectado. Ele pode voltar pelo mesmo navegador.</div>';
+  h+=`<div class="card"><div class="row">${S.paused?'<b>⏸️ Jogo pausado</b>':''}<button onclick="send({type:'pause'})" ${!S.paused&&me.pauses>=3?'disabled':''}>${S.paused?'▶️ Retomar':'⏸️ Pausar ('+(3-me.pauses)+' restantes)'}</button><button class="red" onclick="leaveGame()">🚪 Sair da partida</button></div></div>`;
+  h+=`<div class="card hud"><div class="row"><b>${tag(S.me)}</b><b>💰 R$ ${f1(me.caixa)} mi</b><span class="pill" style="background:var(--g)">${me.inc>=0?'+':''}${f1(me.inc)}/min</span><span class="st">Tempo: ${Math.floor(S.t/60)}min ${S.t%60}s · Estados: ${me.states.length} · vs ${tag(oi)} (${op.states.length})</span></div>
+<div class="st">🛢️ Preço do petróleo: <b>×${f2(S.oil)}</b> ${S.oil>S.oilPrev?'📈':S.oil<S.oilPrev?'📉':'➖'} (muda a cada minuto; afeta os dois países)</div><div class="st">🌎 Tamanho: ${me.size} quadrados · custos ×${f1(me.rules.cm)} · receita estimada R$ ${f1(me.inc)} mi/min · regra do ciclo: investir menos que a demanda = cai 1 · igual ou 1 a mais = fica · 2 a mais = sobe 1 · 3 a mais = sobe 2</div><div class="st">Próxima demanda: ${40-S.t%40}s · Próxima arrecadação: ${60-S.t%60}s · Próximo relatório: ${300-S.t%300}s</div></div>
+<div class="card"><h2>📊 Economia e exército</h2><div class="grid"><div>${bars('🏦 Economia (PIB)','pib',f1)}${line('eco')}</div><div>${bars('🪖 Exército (poder)','power',v=>v.toFixed(0))}${line('pow')}</div></div></div>`;
+  h+=me.states.map(stateCard).join('');
+  h+=`<div class="card"><h2>🏛️ Imposto do país</h2><div class="row">${Object.keys(IMPV).map(i=>`<button class="${me.imp==i?'on':''}" onclick="send({type:'imp',imp:'${i}'})">${IMPN[i]} (+${IMPV[i][0]} mi/estado, ${IMPV[i][1]>0?'+':''}${IMPV[i][1]}%/5min)</button>`).join('')}</div></div>
+<div class="card"><h2>💼 Orçamento <span class="st">(por minuto)</span></h2>${budHtml()}</div>
+<div class="card"><h2>🏦 Dívida pública</h2><div>Dívida: <b>R$ ${f1(me.debt)} mi</b> / limite ${f1(me.debtCap)} · juros 2%/min (≈ R$ ${f1(me.debt*0.02)} mi/min)</div><div class="st">Dívida alta derruba a satisfação da população; satisfação e desemprego mudam o imposto arrecadado.</div><div class="row" style="margin-top:6px"><button ${me.debt+50>me.debtCap?'disabled':''} onclick="send({type:'loan'})">Pegar R$ 50 mi</button><button ${me.debt<=0||me.caixa<1?'disabled':''} onclick="send({type:'repay'})">Pagar até R$ 50 mi</button></div></div>
+${dipHtml()}${techHtml()}
+<div class="card"><h2>🪖 Exército</h2><div>Soldados: <b>${Math.floor(me.soldados)}</b> · Armas: <b>${Math.floor(me.armas)}</b>${me.war?` · em campanha: ${Math.floor(me.war.sol)} + ${Math.floor(me.war.arm)}`:''} · Poder: <b>${myPow.toFixed(0)}</b></div><div class="st">Cada soldado = 1 de poder. Cada arma (até o número de soldados) = +4. Soldos: R$ 0,10 mi por soldado e R$ 0,03 por arma a cada arrecadação.</div><br>
+<div class="row"><button ${me.caixa<2?'disabled':''} onclick="send({type:'buy',what:'soldado',qty:1})">+1 soldado (R$ 2)</button><button ${me.caixa<20?'disabled':''} onclick="send({type:'buy',what:'soldado',qty:10})">+10 soldados (R$ 20)</button><button ${me.caixa<5?'disabled':''} onclick="send({type:'buy',what:'arma',qty:1})">+1 arma (R$ 5)</button><button ${me.caixa<50?'disabled':''} onclick="send({type:'buy',what:'arma',qty:10})">+10 armas (R$ 50)</button></div></div>
+${warHtml()}
+<div class="card"><h2>🗺️ Mapa — territórios</h2>${mapHtml('pick')}<br>${mapPanel(bs)}</div>
+<div class="card"><h2>Diário</h2><div class="log">${[...S.glog,...me.log].map(x=>'• '+esc(x)).join('<br>')||'Nada ainda.'}</div></div>`;
+  if(S.rep&&S.rep.n>seenRep){const r=S.rep;h+=`<div class="modal"><div class="card"><h2>📊 Relatório ${r.n}</h2>${r.players.map((p,i)=>`${tag(i)}<br>Economia: <b>${f1(p.pib)}</b> · Poder: <b>${p.power.toFixed(0)}</b> · Estados: <b>${p.estados}</b> · Imposto: ${IMPN[p.imp]}<br><br>`).join('')}<button class="on" onclick="seenRep=${r.n};render()">Continuar</button></div></div>`}
+  return h;
+}
+function render(){
+  const app=$('app'),ae=document.activeElement,keep=ae&&ae.id?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd}:null;
+  const hd='<header><h1>🇧🇷 Simulador de Presidente — 2 jogadores</h1><small>Jogo fictício. Mandato em tempo real.</small></header>';
+  if(pending){const q=pending;app.innerHTML=hd+`<div class="card"><h2>Partida em andamento</h2>Você tem uma partida como <b>${esc(q.name||'jogador')}</b>${q.opName?` contra <b>${esc(q.opName)}</b>`:''} (${q.phase=='playing'?'tempo de jogo '+Math.floor(q.t/60)+' min':q.phase=='setup'?'montando o país':'aguardando adversário'}).${q.online?'<div class="st">⚠️ Ela está aberta em outra aba ou aparelho; continuar aqui desconecta a outra.</div>':''}<div class="row" style="margin-top:10px"><button class="on" onclick="resumeYes()">▶️ Continuar partida</button><button onclick="resumeNew()">➕ Entrar como outro jogador</button><button class="red" onclick="resumeNo()">🚪 Abandonar partida</button></div></div>`;return}
+  if(kicked){app.innerHTML=hd+'<div class="card"><h2>Partida aberta em outra aba</h2>Esta partida foi aberta em outra aba ou aparelho.<br><br><button class="on" onclick="location.reload()">Retomar aqui</button></div>';return}
+  let h=`<header><h1>🇧🇷 Simulador de Presidente — 2 jogadores</h1><small>Jogo fictício. Mandato em tempo real.${conn?'':' · 🔌 Reconectando…'}</small></header>`;
+  h+=tabsHtml();
+  if(S&&S.P&&!S.ver)h+='<div class="card" style="border:2px solid #c0392b"><h2>⚠️ Servidor desatualizado</h2>O servidor que está rodando <b>não é o server.js mais novo</b>: não tem as pesquisas de fábrica e porto e a demolição não funciona. Pare o servidor, confira se o <code>server.js</code> da pasta contém "Indústria 4.0" e rode <code>npm start</code> de novo. Se o jogo está hospedado online, faça commit/push e espere o deploy.</div>';
+  if(tab=='guia'){app.innerHTML=h+guideHtml();return}
+  if(!S||!S.P[S.me])h+='<div class="card">Conectando…</div>';
+  else if(S.phase=='lobby')h+=`<div class="card"><h2>Aguardando o segundo jogador…</h2>Envie o endereço desta página para o outro jogador. A partida começa quando ele entrar.</div>`;
+  else if(S.phase=='setup')h+=setupHtml();
+  else{h+=playHtml();
+    if(S.phase=='over')h+=`<div class="modal"><div class="card"><h2>🏆 Fim de jogo</h2>${tag(S.winner)} venceu e anexou todos os estados do adversário!<br><br><button class="on" onclick="send({type:'restart'})">Jogar de novo</button></div></div>`}
+  app.innerHTML=h;
+  tidy();
+  if(keep){const el=$(keep.id);if(el){el.focus();try{el.setSelectionRange(keep.s,keep.e)}catch{}}}
+}
+connect();
+</script></body></html>
